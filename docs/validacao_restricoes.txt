@@ -1,0 +1,131 @@
+
+=== R1 / R4: preenchimento do plano e subdivisao planar ===
+    (nenhuma linha = restricao satisfeita)
+ restricao | violacao | valor 
+-----------+----------+-------
+(0 linha)
+
+
+=== R8: agregacao espacial municipio -> limite_bioma ===
+    (nenhuma linha = restricao satisfeita)
+ condicao | violacao | valor 
+----------+----------+-------
+(0 linha)
+
+
+=== RT: relacionamentos topologicos ===
+    (esperado: 0 violacoes em todas as linhas)
+                 relacionamento                 | violacoes 
+------------------------------------------------+-----------
+ RT: foco_calor WITHIN municipio (FK derivada)  |         0
+ RT: foco_calor WITHIN limite_bioma             |         0
+ RT: desmatamento_anual INTERSECTS limite_bioma |         0
+ RT: hidrografia INTERSECTS limite_bioma        |         0
+(4 linhas)
+
+
+=== R10 / R11: poligonos simples e regioes poligonais ===
+    (esperado: invalidas = 0 e nao_simples = 0)
+       tabela        | registros | invalidas | nao_simples 
+---------------------+-----------+-----------+-------------
+ desmatamento_anual  |     37152 |         0 |           0
+ estado              |         2 |         0 |           0
+ hidrografia         |     35061 |         0 |           0
+ limite_bioma        |         1 |         0 |           0
+ municipio           |        22 |         0 |           0
+ terra_indigena      |         8 |         0 |           0
+ unidade_conservacao |        19 |         0 |           0
+(7 linhas)
+
+
+=== Matriz DE-9IM municipio x bioma (10 maiores sobras) ===
+    Ver B.7.6: Within e falso apesar de sobras de fracoes de m2
+    municipio     |   de9im   | casa_within | casa_touches | area_fora_m2 
+------------------+-----------+-------------+--------------+--------------
+ Corumbá          | 212111212 | f           | f            |       0.0709
+ Porto Esperidião | 212111212 | f           | f            |       0.0002
+ Aquidauana       | 212111212 | f           | f            |       0.0000
+ Barão de Melgaço | 212111212 | f           | f            |       0.0000
+ Bodoquena        | 212111212 | f           | f            |       0.0000
+ Coxim            | 212111212 | f           | f            |       0.0000
+ Curvelândia      | 212111212 | f           | f            |       0.0000
+ Cáceres          | 212111212 | f           | f            |       0.0000
+ Glória D'Oeste   | 212111212 | f           | f            |       0.0000
+ Itiquira         | 212111212 | f           | f            |       0.0000
+(10 linhas)
+
+
+=== Excecao a R4: supressao do mesmo ano partilhando interior ===
+    Ver B.7.9: slivers de vetorizacao, nao dupla contagem
+ ano  | pares | area_sobreposta_m2 
+------+-------+--------------------
+ 2004 |     1 |               0.00
+ 2020 |     2 |               0.00
+ 2021 |     1 |               0.00
+ 2023 |     8 |               0.90
+ 2024 |     5 |               0.00
+ 2025 |     3 |               0.00
+(6 linhas)
+
+
+=== Triggers instalados ===
+       tabela       |       trigger       
+--------------------+---------------------
+ desmatamento_anual | trg_desmatamento_rt
+ foco_calor         | trg_foco_rt
+ municipio          | trg_municipio_r4
+ municipio          | trg_municipio_r8
+(4 linhas)
+
+
+############ TESTES NEGATIVOS DOS TRIGGERS ############
+Cada teste DEVE falhar. Um INSERT bem-sucedido significa trigger quebrado.
+
+--- T1: trg_foco_rt -- foco fora de qualquer municipio do bioma ---
+    (ponto em Brasilia, longe do Pantanal)
+BEGIN
+psql:sql/teste_restricoes.sql:18: ERROR:  RT violada: o foco 00000000-0000-0000-0000-000000000001 nao esta dentro de nenhum municipio do bioma
+CONTEXTO:  PL/pgSQL function trgf_foco_rt() line 12 at RAISE
+ROLLBACK
+
+--- T2: trg_foco_rt -- foco dentro do bioma mas com cod_municipio errado ---
+    (ponto em Corumba declarando ser de Caceres)
+BEGIN
+psql:sql/teste_restricoes.sql:29: ERROR:  RT violada: o foco 00000000-0000-0000-0000-000000000002 esta em 5003207 mas declara cod_municipio = 5102504
+CONTEXTO:  PL/pgSQL function trgf_foco_rt() line 19 at RAISE
+ROLLBACK
+
+--- T3: trg_desmatamento_rt -- poligono fora do limite do bioma ---
+BEGIN
+psql:sql/teste_restricoes.sql:39: ERROR:  RT violada: o poligono 00000000-0000-0000-0000-000000000003 nao intersecta o limite do bioma Pantanal
+CONTEXTO:  PL/pgSQL function trgf_desmatamento_rt() line 10 at RAISE
+ROLLBACK
+
+--- T4: trg_municipio_r4 -- municipio sobreposto a outro ---
+    (duplica a geometria de Corumba com outro geocodigo)
+BEGIN
+psql:sql/teste_restricoes.sql:48: ERROR:  R4 (subdivisao planar) violada: o interior do municipio MUNICIPIO FALSO intercepta o de Corumbá
+CONTEXTO:  PL/pgSQL function trgf_municipio_r4() line 18 at RAISE
+ROLLBACK
+
+--- T5: trg_municipio_r8 -- municipio fora do limite do bioma ---
+BEGIN
+psql:sql/teste_restricoes.sql:56: ERROR:  R8 (agregacao espacial) violada: MUNICIPIO FORA tem 118586272.09 m2 fora do limite do bioma
+CONTEXTO:  PL/pgSQL function trgf_municipio_r8() line 11 at RAISE
+ROLLBACK
+
+--- T6: CONTROLE -- insercao VALIDA deve passar ---
+    (foco no centro de Corumba, com o cod_municipio correto)
+BEGIN
+INSERT 0 1
+    ^ se apareceu INSERT 0 1 acima, o controle passou
+ROLLBACK
+
+--- Estado final: nada foi alterado ---
+       tabela       | count 
+--------------------+-------
+ foco_calor         |  8330
+ municipio          |    22
+ desmatamento_anual | 37152
+(3 linhas)
+
